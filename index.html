@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Steal-a-Brainrot (Web)</title>
+<style>
+  :root {
+    --bg: #0f1020;
+    --panel: #1b1d36;
+    --ink: #ffffff;
+    --muted: #a7a9c0;
+    --accent: #7cf6f3;
+    --good: #5cf27c;
+    --warn: #ffd166;
+    --rare: #6ea8fe;
+    --epic: #c77dff;
+    --mythic: #ff6b6b;
+  }
+  html, body {
+    margin: 0; padding: 0; background: var(--bg); color: var(--ink); font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, sans-serif;
+  }
+  .wrap {
+    max-width: 980px; margin: 24px auto; padding: 16px;
+  }
+  header {
+    display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px;
+  }
+  .brand { font-weight: 800; letter-spacing: .5px; }
+  .panel {
+    background: linear-gradient(180deg, #20224a 0%, var(--panel) 100%);
+    border: 1px solid #2b2f68; border-radius: 14px; padding: 12px;
+    box-shadow: 0 10px 30px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.05);
+  }
+  .hud { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .chip {
+    background:#141532; border:1px solid #2a2d62; border-radius:999px; padding:8px 12px; font-weight:600;
+  }
+  .btn {
+    border:0; padding:10px 14px; border-radius:10px; font-weight:700; cursor:pointer;
+    background: var(--accent); color:#051016; transition: transform .05s ease;
+  }
+  .btn:active { transform: translateY(1px); }
+  canvas { width:100%; height:auto; display:block; background:#0b0d1f; border-radius:14px; border:1px solid #2b2f68; }
+  .row { display:flex; gap:12px; flex-wrap:wrap; margin-top:12px; }
+  .col { flex:1 1 320px; min-width:280px; }
+
+  /* Start overlay */
+  .overlay {
+    position: fixed; inset:0; display:flex; align-items:center; justify-content:center;
+    background: rgba(6,7,20,.7); backdrop-filter: blur(4px); z-index: 5;
+  }
+  .card {
+    width:min(560px, 92vw); background: var(--panel); border:1px solid #2b2f68; border-radius:16px; padding:18px;
+  }
+  .field { display:flex; gap:8px; }
+  input[type="text"] {
+    flex:1; background:#0e1130; color:var(--ink); border:1px solid #2b2f68; border-radius:10px; padding:10px 12px; font-size:16px;
+    outline:none;
+  }
+
+  table { width:100%; border-collapse: collapse; font-size:14px; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid #2a2d62; }
+  th { color: var(--muted); font-weight:600; }
+  .note { color: var(--muted); font-size: 13px; }
+  .tag { padding:2px 8px; border-radius:999px; font-size:12px; border:1px solid #2a2d62; }
+  .mobile-keys { display:none; gap:8px; margin-top:8px; }
+  .mobile-keys button { flex:1; padding:12px 10px; border-radius:12px; background:#111338; color:#fff; border:1px solid #2a2d62; font-weight:700; }
+
+  @media (max-width: 580px) {
+    .mobile-keys { display:flex; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">🧠 Steal‑a‑Brainrot (Web)</div>
+    <div class="hud panel">
+      <span class="chip">👤 <span id="hudName">Guest</span></span>
+      <span class="chip">🪙 Coins: <span id="hudCoins">0</span></span>
+      <span class="chip">⭐ Score: <span id="hudScore">0</span></span>
+      <span class="chip">⏱️ <span id="hudTime">60</span>s</span>
+      <button id="btnStart" class="btn">Play</button>
+    </div>
+  </header>
+
+  <div class="row">
+    <div class="col">
+      <canvas id="game" width="960" height="540"></canvas>
+      <div class="mobile-keys">
+        <button data-dir="-1">◀︎ Left</button>
+        <button id="btnCollect">⬇︎ Collect</button>
+        <button data-dir="1">Right ▶︎</button>
+      </div>
+      <p class="note">Controls: A/D or ◀︎/▶︎ to move • Space/↓/Tap “Collect” to vacuum nearby brainrots. Avoid letting rares fall off!</p>
+    </div>
+    <div class="col panel">
+      <h3 style="margin:6px 0 6px">Leaderboard (This Browser)</h3>
+      <table id="board"><thead><tr><th>#</th><th>Name</th><th>Score</th><th>When</th></tr></thead><tbody></tbody></table>
+      <div class="row" style="margin-top:10px">
+        <button id="btnResetBoard" class="btn" style="background:var(--warn)">Reset Leaderboard</button>
+      </div>
+      <hr style="border-color:#2a2d62; margin:14px 0">
+      <div>
+        <h3 style="margin:6px 0 6px">Shop</h3>
+        <p class="note">Spend coins earned from matches. Items persist in this browser.</p>
+        <div class="row">
+          <button class="btn" data-shop="speed">Buy +10% Speed (50🪙)</button>
+          <button class="btn" data-shop="magnet">Buy +10% Magnet (75🪙)</button>
+          <button class="btn" data-shop="time">Buy +5s Time (80🪙)</button>
+        </div>
+        <p class="note" id="perksNote"></p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Start/Name Overlay -->
+<div class="overlay" id="overlay">
+  <div class="card">
+    <h2 style="margin:0 0 8px">Welcome!</h2>
+    <p class="note" style="margin:0 0 12px">Enter a username to be shown on the leaderboard.</p>
+    <div class="field">
+      <input id="nameInput" type="text" maxlength="18" placeholder="Your name" />
+      <button id="nameOk" class="btn">Let’s Go</button>
+    </div>
+    <p class="note" style="margin-top:10px">Tip: You can play right away with “Play” and set your name later.</p>
+  </div>
+</div>
+
+<script>
+(() => {
+  // --------- Storage helpers ---------
+  const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+  const load = (k, d) => {
+    try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; }
+  };
+
+  // --------- Persistent state ---------
+  const state = {
+    name: load('sbr_name', 'Guest'),
+    coins: load('sbr_coins', 0),
+    perks: load('sbr_perks', {speed:0, magnet:0, time:0}),
+    board: load('sbr_board', []), // {name, score, ts}
+  };
+
+  // --------- UI refs ---------
+  const hudName = document.getElementById('hudName');
+  const hudCoins = document.getElementById('hudCoins');
+  const hudScore = document.getElementById('hudScore');
+  const hudTime  = document.getElementById('hudTime');
+  const btnStart = document.getElementById('btnStart');
+  const btnResetBoard = document.getElementById('btnResetBoard');
+  const boardTBody = document.querySelector('#board tbody');
+  const overlay = document.getElementById('overlay');
+  const nameInput = document.getElementById('nameInput');
+  const nameOk = document.getElementById('nameOk');
+  const perksNote = document.getElementById('perksNote');
+
+  const shopButtons = Array.from(document.querySelectorAll('[data-shop]'));
+  const mobileDirButtons = Array.from(document.querySelectorAll('[data-dir]'));
+  const btnCollect = document.getElementById('btnCollect');
+
+  // --------- Init UI ---------
+  function refreshUI(){
+    hudName.textContent = state.name || 'Guest';
+    hudCoins.textContent = state.coins|0;
+    perksNote.textContent = `Owned: Speed +${(state.perks.speed*10)|0}% • Magnet +${(state.perks.magnet*10)|0}% • Time +${(state.perks.time*5)|0}s`;
+    renderBoard();
+  }
+  function renderBoard(){
+    boardTBody.innerHTML = '';
+    const top = [...state.board].sort((a,b)=>b.score-a.score).slice(0,10);
+    top.forEach((row,i)=>{
+      const tr = document.createElement('tr');
+      const dt = new Date(row.ts);
+      tr.innerHTML = `<td>${i+1}</td><td>${row.name}</td><td>${row.score}</td><td>${dt.toLocaleDateString()} ${dt.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</td>`;
+      boardTBody.appendChild(tr);
+    });
+  }
+  refreshUI();
+
+  // --------- Name overlay ---------
+  hudName.textContent = state.name;
+  nameInput.value = state.name === 'Guest' ? '' : state.name;
+
+  function setName(){
+    const n = nameInput.value.trim() || 'Guest';
+    state.name = n.slice(0,18);
+    save('sbr_name', state.name);
+    overlay.style.display = 'none';
+    refreshUI();
+  }
+  nameOk.addEventListener('click', setName);
+  nameInput.addEventListener('keydown', (e)=>{ if(e.key==='Enter') setName(); });
+
+  // Show overlay only if first time Guest
+  if (!state.name || state.name === 'Guest') overlay.style.display = 'flex';
+  else overlay.style.display = 'none';
+
+  // --------- Shop ---------
+  const costs = { speed:50, magnet:75, time:80 };
+  shopButtons.forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const key = btn.dataset.shop;
+      const price = costs[key];
+      if ((state.coins|0) < price) {
+        flash(btn, 'Not enough coins!');
+        return;
+      }
+      state.coins -= price;
+      if (key==='time') state.perks.time += 1; else state.perks[key] += 1;
+      save('sbr_perks', state.perks);
+      save('sbr_coins', state.coins);
+      refreshUI();
+      flash(btn, 'Purchased!');
+    });
+  });
+
+  // --------- Canvas + Game ---------
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+
+  const W = canvas.width, H = canvas.height;
+
+  const player = {
+    x: W/2, y: H-60, w: 60, h: 24, vx: 0,
+    baseSpeed: 5.0,
+  };
+
+  const keys = {left:false, right:false, collect:false};
+  window.addEventListener('keydown', e=>{
+    if (e.key==='ArrowLeft'||e.key==='a'||e.key==='A') keys.left = true;
+    if (e.key==='ArrowRight'||e.key==='d'||e.key==='D') keys.right = true;
+    if (e.key===' '||e.key==='ArrowDown') keys.collect = true;
+  });
+  window.addEventListener('keyup', e=>{
+    if (e.key==='ArrowLeft'||e.key==='a'||e.key==='A') keys.left = false;
+    if (e.key==='ArrowRight'||e.key==='d'||e.key==='D') keys.right = false;
+    if (e.key===' '||e.key==='ArrowDown') keys.collect = false;
+  });
+  // Mobile buttons
+  let mobileDir = 0;
+  mobileDirButtons.forEach(b=>{
+    b.addEventListener('pointerdown', ()=>{ mobileDir = parseFloat(b.dataset.dir)||0; });
+    b.addEventListener('pointerup', ()=>{ mobileDir = 0; });
+    b.addEventListener('pointerleave', ()=>{ mobileDir = 0; });
+  });
+  btnCollect.addEventListener('pointerdown', ()=> keys.collect = true);
+  btnCollect.addEventListener('pointerup', ()=> keys.collect = false);
+
+  // Brainrot definitions
+  const ROTS = [
+    {name:'Common',  emoji:'🧠', color:'#9ad1ff', value:1,   r:12, weight:70, fall:2.2},
+    {name:'Rare',    emoji:'🧠', color:'var(--rare)',  value:5,   r:13, weight:18, fall:2.5},
+    {name:'Epic',    emoji:'🧠', color:'var(--epic)',  value:12,  r:14, weight:9,  fall:2.8},
+    {name:'Mythic',  emoji:'🧠', color:'var(--mythic)',value:30,  r:16, weight:3,  fall:3.1},
+  ];
+
+  function pickRot() {
+    const total = ROTS.reduce((s,r)=>s+r.weight,0);
+    let roll = Math.random()*total;
+    for (const r of ROTS) {
+      if ((roll -= r.weight) <= 0) return r;
+    }
+    return ROTS[0];
+  }
+
+  let running = false;
+  let timeLeft = 60; // seconds base
+  let score = 0;
+
+  let drops = [];
+  let spawnEvery = 60; // frames
+  let frame = 0;
+
+  function resetRound(){
+    score = 0;
+    timeLeft = 60 + state.perks.time*5; // add time perk
+    drops = [];
+    spawnEvery = 60;
+    frame = 0;
+    player.x = W/2; player.vx = 0;
+  }
+
+  function start(){
+    if (running) return;
+    resetRound();
+    running = true;
+  }
+
+  btnStart.addEventListener('click', start);
+
+  function update(){
+    // difficulty ramp
+    frame++;
+
+    // Controls
+    const speedMul = 1 + (state.perks.speed*0.10);
+    const speed = player.baseSpeed * speedMul;
+    const dir = (keys.left?-1:0) + (keys.right?1:0) + mobileDir;
+    player.vx = dir * speed;
+    player.x += player.vx;
+    if (player.x < player.w/2) player.x = player.w/2;
+    if (player.x > W-player.w/2) player.x = W-player.w/2;
+
+    // Spawning
+    if (frame % Math.max(15, spawnEvery) === 0) {
+      // spawn 1–2 drops
+      const count = Math.random() < 0.25 ? 2 : 1;
+      for (let i=0; i<count; i++){
+        const kind = pickRot();
+        const dx = (Math.random()*W*0.8) + W*0.1;
+        drops.push({
+          kind, x: dx, y: -20, vy: kind.fall + (frame/1800), grabbed: false
+        });
+      }
+    }
+    // gradually faster spawns
+    if (spawnEvery > 20 && frame % 120 === 0) spawnEvery -= 2;
+
+    // Update drops
+    const magnetMul = 1 + (state.perks.magnet*0.10);
+    const magnetReach = 80 * magnetMul;
+    const magnetPower = 0.35 * magnetMul;
+
+    for (const d of drops) {
+      // “Vacuum” when collecting
+      if (keys.collect) {
+        const dx = (player.x - d.x);
+        const dy = (player.y - d.y);
+        const dist = Math.hypot(dx,dy);
+        if (dist < magnetReach) {
+          d.x += dx * magnetPower / Math.max(10, dist);
+          d.y += dy * magnetPower / Math.max(10, dist);
+        }
+      }
+      d.y += d.vy;
+
+      // Collected?
+      if (Math.abs(d.x - player.x) < (player.w/2 + d.kind.r) && Math.abs(d.y - player.y) < 28) {
+        score += d.kind.value;
+        d.grabbed = true;
+        // tiny coin reward
+        if (d.kind.value >= 5) state.coins += 1;
+      }
+    }
+    // Remove collected / fallen
+    drops = drops.filter(d => {
+      if (d.grabbed) return false;
+      if (d.y > H + 30) {
+        // missed mythic gives a little penalty
+        if (d.kind.name === 'Mythic' && score > 0) score = Math.max(0, score - 2);
+        return false;
+      }
+      return true;
+    });
+
+    // Timer
+    if (running && frame % 60 === 0) {
+      timeLeft--;
+      if (timeLeft <= 0) endRound();
+    }
+
+    // HUD
+    hudScore.textContent = score|0;
+    hudCoins.textContent = state.coins|0;
+    hudTime.textContent = timeLeft|0;
+  }
+
+  function draw(){
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0,0,W,H);
+
+    // Background grid
+    ctx.globalAlpha = 0.5;
+    ctx.fillStyle = '#0c1030';
+    for (let y=0; y<H; y+=40) ctx.fillRect(0,y,W,1);
+    for (let x=0; x<W; x+=40) ctx.fillRect(x,0,1,H);
+    ctx.globalAlpha = 1;
+
+    // Player base/platform
+    ctx.fillStyle = '#10143a';
+    ctx.fillRect(0, H-40, W, 40);
+    // Player
+    ctx.fillStyle = '#7cf6f3';
+    roundRect(ctx, player.x - player.w/2, player.y - player.h/2, player.w, player.h, 8, true);
+
+    // Drops
+    for (const d of drops) {
+      ctx.beginPath();
+      ctx.fillStyle = d.kind.color;
+      ctx.arc(d.x, d.y, d.kind.r, 0, Math.PI*2);
+      ctx.fill();
+      ctx.font = '16px system-ui, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText('🧠', d.x, d.y);
+    }
+
+    // Labels
+    ctx.font = '16px system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,.6)';
+    ctx.textAlign = 'left';
+    ctx.fillText('Move with A/D or ◀︎/▶︎ • Hold Space/↓/Collect to vacuum nearby brainrots', 14, 26);
+  }
+
+  function loop(){
+    if (running) update();
+    draw();
+    requestAnimationFrame(loop);
+  }
+  loop();
+
+  function endRound(){
+    running = false;
+    // save coins/perks and leaderboard
+    save('sbr_coins', state.coins);
+    const row = { name: state.name || 'Guest', score: score|0, ts: Date.now() };
+    state.board.push(row);
+    save('sbr_board', state.board);
+    refreshUI();
+    // small celebration
+    flash(btnStart, `Round over! Score: ${row.score}`);
+  }
+
+  function flash(el, text){
+    const old = el.textContent;
+    el.textContent = text;
+    const t = setTimeout(()=>{ el.textContent = old; clearTimeout(t); }, 1100);
+  }
+
+  function roundRect(ctx, x, y, w, h, r, fill=true) {
+    ctx.beginPath();
+    ctx.moveTo(x+r, y);
+    ctx.arcTo(x+w, y, x+w, y+h, r);
+    ctx.arcTo(x+w, y+h, x, y+h, r);
+    ctx.arcTo(x, y+h, x, y, r);
+    ctx.arcTo(x, y, x+w, y, r);
+    if (fill) ctx.fill(); else ctx.stroke();
+  }
+})();
+</script>
+</body>
+</html>
